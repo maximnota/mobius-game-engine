@@ -21,15 +21,18 @@ impl SoundManager {
     pub fn load_sound(&mut self, path: &str) -> Result<SoundId, String> {
         let sound = StaticSoundData::from_file(crate::find_asset(path))
             .map_err(|e| format!("Couldn't load sound {path}: {e}"))?;
-        self.sounds.push(sound);
-        Ok(SoundId(self.sounds.len() - 1))
+        Ok(self.push(sound))
     }
 
     pub fn add_sound(&mut self, bytes: &'static [u8], name: &str) -> Result<SoundId, String> {
         let sound = StaticSoundData::from_cursor(std::io::Cursor::new(bytes))
             .map_err(|e| format!("Couldn't load sound {name}: {e}"))?;
+        Ok(self.push(sound))
+    }
+
+    fn push(&mut self, sound: StaticSoundData) -> SoundId {
         self.sounds.push(sound);
-        Ok(SoundId(self.sounds.len() - 1))
+        SoundId(self.sounds.len() - 1)
     }
 
     ///Play a sound from id

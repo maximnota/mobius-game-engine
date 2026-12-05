@@ -1,254 +1,200 @@
-use ogl33::*;
-
-use glam::*;
-
 use std::ffi::CStr;
 
+use glam::*;
+use ogl33::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShaderType {
     Vertex = GL_VERTEX_SHADER as isize,
     Fragment = GL_FRAGMENT_SHADER as isize,
 }
 
+/// Reads a shader's or program's error log. Both work the same way, just with different GL functions.
+fn info_log(
+    id: GLuint,
+    get_iv: unsafe fn(GLuint, GLenum, *mut GLint),
+    get_log: unsafe fn(GLuint, GLsizei, *mut GLsizei, *mut GLchar),
+) -> String {
+    let mut needed = 0;
+    unsafe { get_iv(id, GL_INFO_LOG_LENGTH, &mut needed) };
+    let mut log = vec![0u8; needed.max(1) as usize];
+    let mut written = 0;
+    unsafe { get_log(id, log.len() as GLsizei, &mut written, log.as_mut_ptr().cast()) };
+    log.truncate(written.max(0) as usize);
+    String::from_utf8_lossy(&log).into_owned()
+}
+
+/// One compiled stage (vertex or fragment). Only lives until it's linked into a program.
 pub struct Shader(pub GLuint);
+
 impl Shader {
-    pub fn new(st: ShaderType) -> Option<Self> {
-        let shader = unsafe { glCreateShader(st as GLenum)};
-        if shader != 0{
-            Some(Self(shader))
-        } else {
-            None
+    pub fn from_source(kind: ShaderType, source: &str) -> Result<Self, String> {
+        let id = unsafe { glCreateShader(kind as GLenum) };
+        if id == 0 {
+            return Err("Couldn't allocate new shader".to_string());
         }
-    }
-
-    pub fn set_source(&self, src:&str) {
-        unsafe {
-            glShaderSource(
-                self.0, 
-                1, 
-                &(src.as_bytes().as_ptr().cast()), 
-                &(src.len().try_into().unwrap())
-            );
-        }
-    }
-
-    pub fn compile(&self) {
-        unsafe { glCompileShader(self.0); }
-    }
-
-    pub fn compilation_success(&self) -> bool {
+        let shader = Self(id);
         let mut compiled = 0;
-        unsafe { glGetShaderiv(self.0, GL_COMPILE_STATUS, &mut compiled); }
-        compiled == i32::from(GL_TRUE)
-    }
-
-    pub fn info_log(&self) -> String {
-        let mut needed_len = 0;
-        unsafe { glGetShaderiv(self.0, GL_INFO_LOG_LENGTH, &mut needed_len) }
-        let mut v: Vec<u8> = Vec::with_capacity(needed_len.try_into().unwrap());
-        let mut len_written = 0_i32;
         unsafe {
-            glGetShaderInfoLog(
-                self.0, 
-                v.capacity().try_into().unwrap(), 
-                &mut len_written, 
-                v.as_mut_ptr().cast()
-            );
-            v.set_len(len_written.try_into().unwrap());
+            glShaderSource(id, 1, &source.as_ptr().cast(), &(source.len() as GLint));
+            glCompileShader(id);
+            glGetShaderiv(id, GL_COMPILE_STATUS, &mut compiled);
         }
-        String::from_utf8_lossy(&v).into_owned()
-    }
-
-    pub fn delete(self) {
-        unsafe { glDeleteShader(self.0);};
-    }
-
-    pub fn from_source(st: ShaderType, source: &str) -> Result<Self, String> {
-        let id = Self::new(st)
-            .ok_or_else(|| "Couldn't allocate new shader".to_string())?;
-
-        id.set_source(source);
-        id.compile();
-
-        if id.compilation_success() {
-            Ok(id)
+        if compiled == GL_TRUE as GLint {
+            Ok(shader)
         } else {
-            let out = id.info_log();
-            id.delete();
-            Err(out)
+            Err(info_log(id, glGetShaderiv, glGetShaderInfoLog))
         }
     }
 }
 
+impl Drop for Shader {
+    fn drop(&mut self) {
+        unsafe { glDeleteShader(self.0) };
+    }
+}
+
+/// A linked vertex + fragment shader.
 pub struct ShaderProgram(pub GLuint);
+
 impl ShaderProgram {
-    pub fn new() -> Option<Self> {
-        let prog = unsafe { glCreateProgram() };
-        if prog != 0 {
-            Some(Self(prog))
-        } else {
-            None
+    pub fn from_vert_frag(vert: &str, frag: &str) -> Result<Self, String> {
+        let vert = Shader::from_source(ShaderType::Vertex, vert).map_err(|e| format!("Vertex Compile Error: {e}"))?;
+        let frag = Shader::from_source(ShaderType::Fragment, frag).map_err(|e| format!("Fragment Compile Error: {e}"))?;
+        let id = unsafe { glCreateProgram() };
+        if id == 0 {
+            return Err("Couldn't allocate a program".to_string());
         }
-    }
-
-    pub fn attach_shader(&self, shader:&Shader) {
+        let program = Self(id);
+        let mut linked = 0;
         unsafe {
-            glAttachShader(self.0, shader.0);
+            glAttachShader(id, vert.0);
+            glAttachShader(id, frag.0);
+            glLinkProgram(id);
+            glGetProgramiv(id, GL_LINK_STATUS, &mut linked);
         }
-    }
-
-    pub fn link_program(&self) {
-        unsafe { glLinkProgram(self.0);};
-    }
-
-    pub fn link_success(&self) -> bool {
-        let mut success = 0;
-        unsafe { glGetProgramiv(
-            self.0, 
-            GL_LINK_STATUS, 
-            &mut success
-        );};
-        success == i32::from(GL_TRUE)
+        //the stages are deleted when `vert` and `frag` drop; the program keeps what it needs
+        if linked == GL_TRUE as GLint {
+            Ok(program)
+        } else {
+            Err(format!("Program Link Error: {}", info_log(id, glGetProgramiv, glGetProgramInfoLog)))
+        }
     }
 
     pub fn use_program(&self) {
         unsafe { glUseProgram(self.0) };
     }
 
-
-    ///Get the uniform variable location for changing the variable throughout the runtime.
-    pub fn uniform_location(&self, name:&std::ffi::CStr) -> Option<GLint> {
-        let location = unsafe {
-            glGetUniformLocation(
-                self.0, 
-                name.as_ptr().cast()
-            )
-        };
-        if location != -1 { Some(location) } else {None}
+    /// Where a uniform lives, or None if the shader doesn't have it (or never uses it).
+    pub fn uniform_location(&self, name: &CStr) -> Option<GLint> {
+        let location = unsafe { glGetUniformLocation(self.0, name.as_ptr().cast()) };
+        (location != -1).then_some(location)
     }
 
-    ///Set Mat4 uniform
-    pub fn set_mat4(&self, name: &'static CStr, val: Mat4) {
-        if let Some(uniform_location) = self.uniform_location(name) {
-            unsafe {glUniformMatrix4fv(uniform_location, 1, GL_FALSE, val.to_cols_array().as_ptr());}
+    /// Sets a uniform of the program that's in use. Takes numbers, bools, glam vectors and
+    /// matrices, or slices of them for arrays. Names the shader doesn't have are skipped.
+    pub fn set(&self, name: &CStr, value: impl Uniform) {
+        if let Some(location) = self.uniform_location(name) {
+            value.upload(location);
         }
     }
+}
 
-    ///Set Vec4 uniform
-    pub fn set_vec4(&self, name: &'static CStr, val: Vec4) {
-        if let Some(uniform_location) = self.uniform_location(name) {
-            unsafe {glUniform4fv(uniform_location, 1, val.to_array().as_ptr());}
-        }
+impl Drop for ShaderProgram {
+    fn drop(&mut self) {
+        unsafe { glDeleteProgram(self.0) };
     }
+}
 
-    pub fn set_i32(&self, name: &'static CStr, val: i32) {
-        if let Some(uniform_location) = self.uniform_location(name) {
-            unsafe { glUniform1i(uniform_location, val); }
-        }
+/// Anything that can be sent to a shader uniform.
+pub trait Uniform {
+    fn upload(&self, location: GLint);
+}
+
+impl Uniform for i32 {
+    fn upload(&self, location: GLint) {
+        unsafe { glUniform1i(location, *self) };
     }
+}
 
-    pub fn set_vec3_array(&self, name: &'static CStr, values: &[Vec3]) {
-        if let Some(uniform_location) = self.uniform_location(name) {
-            let flat: Vec<f32> = values.iter().flat_map(|value| value.to_array()).collect();
-            unsafe { glUniform3fv(uniform_location, values.len() as GLsizei, flat.as_ptr()); }
-        }
+impl Uniform for bool {
+    fn upload(&self, location: GLint) {
+        (*self as i32).upload(location);
     }
+}
 
-    pub fn set_vec2_array(&self, name: &'static CStr, values: &[Vec2]) {
-        if let Some(uniform_location) = self.uniform_location(name) {
-            let flat: Vec<f32> = values.iter().flat_map(|value| value.to_array()).collect();
-            unsafe { glUniform2fv(uniform_location, values.len() as GLsizei, flat.as_ptr()); }
-        }
+impl Uniform for f32 {
+    fn upload(&self, location: GLint) {
+        unsafe { glUniform1f(location, *self) };
     }
+}
 
-    pub fn set_i32_array(&self, name: &'static CStr, values: &[i32]) {
-        if let Some(uniform_location) = self.uniform_location(name) {
-            unsafe { glUniform1iv(uniform_location, values.len() as GLsizei, values.as_ptr()); }
-        }
+impl Uniform for Vec2 {
+    fn upload(&self, location: GLint) {
+        std::slice::from_ref(self).upload(location);
     }
+}
 
-    pub fn set_vec2(&self, name: &'static CStr, val: Vec2) {
-        if let Some(uniform_location) = self.uniform_location(name) {
-            unsafe { glUniform2f(uniform_location, val.x, val.y); }
-        }
+impl Uniform for Vec3 {
+    fn upload(&self, location: GLint) {
+        std::slice::from_ref(self).upload(location);
     }
+}
 
-    pub fn set_mat4_array(&self, name: &'static CStr, values: &[Mat4]) {
-        if let Some(uniform_location) = self.uniform_location(name) {
-            let flat: Vec<f32> = values.iter().flat_map(|value| value.to_cols_array()).collect();
-            unsafe { glUniformMatrix4fv(uniform_location, values.len() as GLsizei, GL_FALSE, flat.as_ptr()); }
-        }
+impl Uniform for Vec4 {
+    fn upload(&self, location: GLint) {
+        unsafe { glUniform4fv(location, 1, self.to_array().as_ptr()) };
     }
+}
 
-    pub fn set_f32_array(&self, name: &'static CStr, values: &[f32]) {
-        if let Some(uniform_location) = self.uniform_location(name) {
-            unsafe { glUniform1fv(uniform_location, values.len() as GLsizei, values.as_ptr()); }
-        }
+impl Uniform for Mat4 {
+    fn upload(&self, location: GLint) {
+        std::slice::from_ref(self).upload(location);
     }
+}
 
-    pub fn set_f32(&self, name: &'static CStr, val: f32) {
-        if let Some(uniform_location) = self.uniform_location(name) {
-            unsafe { glUniform1f(uniform_location, val); }
-        }
+impl Uniform for [i32] {
+    fn upload(&self, location: GLint) {
+        unsafe { glUniform1iv(location, self.len() as GLsizei, self.as_ptr()) };
     }
+}
 
-    ///Set Vec3 uniform
-    pub fn set_vec3(&self, name: &'static CStr, val: Vec3) {
-        if let Some(uniform_location) = self.uniform_location(name) {
-            unsafe {glUniform3fv(uniform_location, 1, val.to_array().as_ptr());}
-        }
-
+impl Uniform for [f32] {
+    fn upload(&self, location: GLint) {
+        unsafe { glUniform1fv(location, self.len() as GLsizei, self.as_ptr()) };
     }
+}
 
-    pub fn info_log(&self) -> String {
-        let mut needed_len = 0;
-        unsafe { glGetProgramiv(
-            self.0, 
-            GL_INFO_LOG_LENGTH, 
-            &mut needed_len
-        );};
-
-        let mut v: Vec<u8> = Vec::with_capacity(needed_len.try_into().unwrap());
-        let mut len_written = 0_i32;
-
-        unsafe {
-            glGetProgramInfoLog(
-                self.0, 
-                v.capacity().try_into().unwrap(), 
-                &mut len_written, 
-                v.as_mut_ptr().cast()
-            );
-            v.set_len(len_written.try_into().unwrap());
-        };
-
-        String::from_utf8_lossy(&v).into_owned()
+impl Uniform for [Vec2] {
+    fn upload(&self, location: GLint) {
+        let flat: Vec<f32> = self.iter().flat_map(|v| v.to_array()).collect();
+        unsafe { glUniform2fv(location, self.len() as GLsizei, flat.as_ptr()) };
     }
+}
 
-    pub fn delete(self) {
-        unsafe { glDeleteProgram(self.0);}
+impl Uniform for [Vec3] {
+    fn upload(&self, location: GLint) {
+        let flat: Vec<f32> = self.iter().flat_map(|v| v.to_array()).collect();
+        unsafe { glUniform3fv(location, self.len() as GLsizei, flat.as_ptr()) };
     }
+}
 
-    pub fn from_vert_frag(vert: &str, frag: &str) -> Result<Self, String> {
-        let p = Self::new()
-            .ok_or_else(|| "Couldn't allocate a program".to_string())?;
-        let v = Shader::from_source(ShaderType::Vertex, vert)
-            .map_err(|e| format!("Vertex Compile Error: {}", e))?;
-        let f = Shader::from_source(ShaderType::Fragment, frag)
-            .map_err(|e| format!("Fragment Compile Error: {}", e))?;
+impl Uniform for [Mat4] {
+    fn upload(&self, location: GLint) {
+        let flat: Vec<f32> = self.iter().flat_map(|m| m.to_cols_array()).collect();
+        unsafe { glUniformMatrix4fv(location, self.len() as GLsizei, GL_FALSE, flat.as_ptr()) };
+    }
+}
 
-        p.attach_shader(&v);
-        p.attach_shader(&f);
+//so `set(name, &values)` works for slices, arrays and Vecs alike
+impl<T: Uniform + ?Sized> Uniform for &T {
+    fn upload(&self, location: GLint) {
+        (**self).upload(location);
+    }
+}
 
-        p.link_program();
-
-        v.delete();
-        f.delete();
-
-        if p.link_success() {
-            Ok(p)
-        } else{
-            let out = format!("Program Link Error: {}", p.info_log());
-            p.delete();
-            Err(out)
-        }
+impl<T> Uniform for Vec<T> where [T]: Uniform {
+    fn upload(&self, location: GLint) {
+        self.as_slice().upload(location);
     }
 }

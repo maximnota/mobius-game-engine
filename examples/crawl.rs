@@ -30,7 +30,7 @@ fn main() -> Result<(), String> {
     engine.camera.position = Vec3::new(0.0, 0.0, 6.0);
 
     let font = engine.load_font("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 64.0)?;
-    let white = engine.add_texture_png(include_bytes!("../textures/white.png"), "white.png", false)?;
+    let white = engine.white_texture();
 
     for _ in 0..STAR_COUNT {
         let star = engine.add_object(Primitive::Quad, white, Some(Vec4::splat(0.4 + 0.6 * fastrand::f32())))?;

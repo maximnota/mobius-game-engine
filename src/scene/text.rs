@@ -2,9 +2,9 @@ use std::collections::HashMap;
 
 use glam::*;
 
-use super::mesh::{Mesh, Vertex};
-use super::texture::Texture;
-use super::transform::Transform;
+use crate::geometry::{Mesh, Vertex};
+use crate::gl::Texture;
+use super::Transform;
 
 const ATLAS_WIDTH: usize = 1024;
 const PADDING: usize = 2;

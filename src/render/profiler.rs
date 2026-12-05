@@ -122,3 +122,10 @@ impl Drop for GpuProfiler {
         }
     }
 }
+
+/// Marks the end of a pass if the profiler is on.
+pub(crate) fn mark(profiler: &mut Option<GpuProfiler>, name: &'static str) {
+    if let Some(profiler) = profiler {
+        profiler.mark(name);
+    }
+}

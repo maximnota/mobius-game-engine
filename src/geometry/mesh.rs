@@ -1,6 +1,6 @@
 use ogl33::*;
 
-use super::buffer::*;
+use crate::gl::*;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]

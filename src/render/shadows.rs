@@ -4,18 +4,13 @@
 use glam::*;
 use ogl33::*;
 
-use super::camera::Camera;
-use super::gpu::*;
-use super::object::{LightKind, Object};
-use super::render::RenderSettings;
-use super::shader::ShaderProgram;
-use super::texture::Texture;
+use crate::gl::*;
+use crate::scene::{Camera, LightKind, Object};
+use super::shaders::{program, SHADOW_FRAG, SHADOW_VERT};
+use super::RenderSettings;
 
 pub const MAX_SHADOW_MAPS: usize = 4;
 pub const MAX_POINT_SHADOWS: usize = 3;
-
-const SHADOW_VERT: &str = include_str!("../shaders/post/shadow_vert.glsl");
-const SHADOW_FRAG: &str = include_str!("../shaders/post/shadow_frag.glsl");
 
 /// What the lit shaders need to know about this frame's shadows.
 #[derive(Default)]
@@ -30,9 +25,9 @@ pub(crate) struct ShadowFrame {
 pub(crate) struct Shadows {
     program: ShaderProgram,
     fbo: Framebuffer,
-    pub maps: Option<GlTexture>,
+    pub maps: Option<Texture>,
     map_size: i32,
-    pub cubes: Vec<GlTexture>,
+    pub cubes: Vec<Texture>,
     cube_size: i32,
 }
 
@@ -56,10 +51,9 @@ fn up_for(direction: Vec3) -> Vec3 {
 
 impl Shadows {
     pub fn new() -> Result<Self, String> {
-        let program = ShaderProgram::from_vert_frag(SHADOW_VERT, SHADOW_FRAG)
-            .map_err(|e| format!("Shadow shader: {e}"))?;
+        let program = program(SHADOW_VERT, SHADOW_FRAG, "Shadow")?;
         program.use_program();
-        program.set_i32(c"the_texture", 0);
+        program.set(c"the_texture", 0);
         Ok(Self { program, fbo: Framebuffer::new(), maps: None, map_size: 0, cubes: Vec::new(), cube_size: 0 })
     }
 
@@ -67,7 +61,7 @@ impl Shadows {
         let map_size = settings.shadow_map_size.clamp(64, 8192) as i32;
         if map_count > 0 && (self.maps.is_none() || self.map_size != map_size) {
             self.maps = None;
-            let maps = GlTexture::new_2d_array(GL_DEPTH_COMPONENT24, map_size, MAX_SHADOW_MAPS as i32, GL_DEPTH_COMPONENT, GL_FLOAT);
+            let maps = Texture::new_2d_array(GL_DEPTH_COMPONENT24, map_size, MAX_SHADOW_MAPS as i32, GL_DEPTH_COMPONENT, GL_FLOAT);
             maps.set_filter(GL_LINEAR, GL_LINEAR);
             maps.set_shadow_compare();
             self.maps = Some(maps);
@@ -80,7 +74,7 @@ impl Shadows {
             self.cube_size = cube_size;
         }
         while self.cubes.len() < cube_count {
-            let cube = GlTexture::new_cube(GL_DEPTH_COMPONENT24, cube_size, GL_DEPTH_COMPONENT, GL_FLOAT);
+            let cube = Texture::new_cube(GL_DEPTH_COMPONENT24, cube_size, GL_DEPTH_COMPONENT, GL_FLOAT);
             cube.set_filter(GL_LINEAR, GL_LINEAR);
             cube.set_shadow_compare();
             self.cubes.push(cube);
@@ -183,17 +177,17 @@ impl Shadows {
             glViewport(0, 0, self.map_size, self.map_size);
             glClear(GL_DEPTH_BUFFER_BIT);
         }
-        self.program.set_mat4(c"light_space", matrix);
-        self.program.set_i32(c"linear_depth", 0);
+        self.program.set(c"light_space", matrix);
+        self.program.set(c"linear_depth", false);
         self.draw_casters(objects, textures);
     }
 
     fn render_cube(&self, slot: usize, position: Vec3, far: f32, objects: &[Object], textures: &[Texture]) {
         let cube = &self.cubes[slot];
         let projection = glam::camera::rh::proj::opengl::perspective(90f32.to_radians(), 1.0, 0.05, far);
-        self.program.set_i32(c"linear_depth", 1);
-        self.program.set_vec3(c"light_pos", position);
-        self.program.set_f32(c"far_plane", far);
+        self.program.set(c"linear_depth", true);
+        self.program.set(c"light_pos", position);
+        self.program.set(c"far_plane", far);
         unsafe { glViewport(0, 0, self.cube_size, self.cube_size); }
         //six ordinary 90 degree shadow maps, one per face (LearnOpenGL does this with a geometry shader)
         for (face, (direction, up)) in CUBE_FACES.into_iter().enumerate() {
@@ -201,7 +195,7 @@ impl Shadows {
                 glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_CUBE_MAP_POSITIVE_X + face as GLenum, cube.id, 0);
                 glClear(GL_DEPTH_BUFFER_BIT);
             }
-            self.program.set_mat4(c"light_space", projection * look_at(position, position + direction, up));
+            self.program.set(c"light_space", projection * look_at(position, position + direction, up));
             self.draw_casters(objects, textures);
         }
     }

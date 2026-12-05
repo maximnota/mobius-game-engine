@@ -130,7 +130,7 @@ struct Textures {
 
 fn make_textures(engine: &mut Engine) -> Result<Textures, String> {
     Ok(Textures {
-        white: engine.add_texture_png(include_bytes!("../textures/white.png"), "white.png", false)?,
+        white: engine.white_texture(),
         rope: make_texture(engine, |u, v| {
             let strands = ((u * 6.0 + v * 18.0) * TAU).sin().abs();
             Vec3::new(0.64, 0.53, 0.32) * (0.6 + 0.4 * strands) * (0.85 + 0.2 * fbm(u, v, 16, 7))

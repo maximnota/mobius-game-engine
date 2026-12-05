@@ -1,3 +1,8 @@
+//! Finding and decoding files the game loads.
+mod hdr;
+
+pub use hdr::decode_hdr;
+
 use std::path::{Path, PathBuf};
 
 pub fn find_asset(path: &str) -> PathBuf {

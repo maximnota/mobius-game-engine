@@ -10,7 +10,7 @@ fn main() -> Result<(), String> {
     engine.set_mouse_locked(true);
     engine.camera.position = Vec3::new(0.0, 0.0, 9.0);
 
-    let white = engine.add_texture_png(include_bytes!("../textures/white.png"), "white.png", false)?;
+    let white = engine.white_texture();
 
     const COLUMNS: usize = 6;
     let rows = MaterialPreset::ALL.len().div_ceil(COLUMNS);
@@ -36,7 +36,7 @@ fn main() -> Result<(), String> {
 
     let mut changing_color = false;
     engine.run(|engine, dt| {
-        camera_controls(engine, dt);
+        engine.fly_camera(dt);
         let time = engine.time();
 
         if engine.key_pressed(Key::C) {
@@ -58,33 +58,4 @@ fn main() -> Result<(), String> {
     });
 
     Ok(())
-}
-
-fn camera_controls(engine: &mut Engine, dt: f32) {
-    if engine.key_pressed(Key::ESCAPE) {
-        engine.set_mouse_locked(false);
-    }
-    if engine.mouse_clicked() && !engine.mouse_locked() {
-        engine.set_mouse_locked(true);
-    }
-
-    if engine.mouse_locked() {
-        let mouse = engine.mouse_delta();
-        let camera = &mut engine.camera;
-        camera.yaw += mouse.x * camera.sensitivity;
-        camera.pitch -= mouse.y * camera.sensitivity;
-        camera.pitch = camera.pitch.clamp(-89.0, 89.0);
-        camera.update_front();
-    }
-
-    let front = engine.camera.front;
-    let right = front.cross(engine.camera.up).normalize();
-    let mut direction = Vec3::ZERO;
-    if engine.key_held(Key::W) { direction += front; }
-    if engine.key_held(Key::S) { direction -= front; }
-    if engine.key_held(Key::D) { direction += right; }
-    if engine.key_held(Key::A) { direction -= right; }
-
-    let camera = &mut engine.camera;
-    camera.position += direction.normalize_or_zero() * camera.speed * dt;
 }

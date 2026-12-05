@@ -121,3 +121,93 @@ impl Key {
     pub const RIGHT_ALT: Key = Key(230);
     pub const RIGHT_GUI: Key = Key(231);
 }
+
+impl super::Engine {
+    pub fn key_held(&self, key: Key) -> bool {
+        self.keys_held.contains(&key)
+    }
+
+    /// True only on the frame the key went down.
+    pub fn key_pressed(&self, key: Key) -> bool {
+        self.keys_pressed.contains(&key)
+    }
+
+    /// How far the mouse moved since last frame, in pixels.
+    pub fn mouse_delta(&self) -> glam::Vec2 {
+        self.mouse_delta
+    }
+
+    pub fn mouse_clicked(&self) -> bool {
+        self.mouse_clicked
+    }
+
+    pub fn mouse_locked(&self) -> bool {
+        self.mouse_locked
+    }
+
+    /// Hides the cursor and keeps it in the window, so mouse_delta keeps working past the edges.
+    pub fn set_mouse_locked(&mut self, locked: bool) {
+        self.mouse_locked = self.sdl.set_relative_mouse_mode(locked).is_ok() && locked;
+    }
+
+    /// LearnOpenGL's fly camera: click to grab the mouse (Escape lets go), look around with it,
+    /// move with WASD at `camera.speed`.
+    pub fn fly_camera(&mut self, dt: f32) {
+        if self.key_pressed(Key::ESCAPE) {
+            self.set_mouse_locked(false);
+        }
+        if self.mouse_clicked() && !self.mouse_locked() {
+            self.set_mouse_locked(true);
+        }
+
+        if self.mouse_locked() {
+            let mouse = self.mouse_delta();
+            let camera = &mut self.camera;
+            camera.yaw += mouse.x * camera.sensitivity;
+            camera.pitch = (camera.pitch - mouse.y * camera.sensitivity).clamp(-89.0, 89.0);
+            camera.update_front();
+        }
+
+        let front = self.camera.front;
+        let right = front.cross(self.camera.up).normalize();
+        let mut direction = glam::Vec3::ZERO;
+        if self.key_held(Key::W) { direction += front; }
+        if self.key_held(Key::S) { direction -= front; }
+        if self.key_held(Key::D) { direction += right; }
+        if self.key_held(Key::A) { direction -= right; }
+
+        let camera = &mut self.camera;
+        camera.position += direction.normalize_or_zero() * camera.speed * dt;
+    }
+
+    /// Reads this frame's window, keyboard and mouse events.
+    pub(super) fn handle_events(&mut self) {
+        use beryllium::events::Event;
+        self.keys_pressed.clear();
+        self.mouse_delta = glam::Vec2::ZERO;
+        self.mouse_clicked = false;
+
+        while let Some((event, _)) = self.sdl.poll_events() {
+            match event {
+                Event::Quit => self.running = false,
+                Event::WindowSizeChanged { .. } => self.update_viewport(),
+                Event::Key { pressed, repeat, scancode, .. } => {
+                    let key = Key(scancode.0);
+                    if pressed {
+                        if repeat == 0 {
+                            self.keys_pressed.insert(key);
+                        }
+                        self.keys_held.insert(key);
+                    } else {
+                        self.keys_held.remove(&key);
+                    }
+                }
+                Event::MouseButton { pressed: true, .. } => self.mouse_clicked = true,
+                Event::MouseMotion { x_delta, y_delta, .. } => {
+                    self.mouse_delta += glam::Vec2::new(x_delta as f32, y_delta as f32);
+                }
+                _ => (),
+            }
+        }
+    }
+}

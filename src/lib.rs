@@ -1,45 +1,28 @@
-#![allow(dead_code, unused_imports)]
+//! Wrath: a small OpenGL game engine, built while following LearnOpenGL.
+//!
+//! - engine/: the Engine, its game loop, input and how a frame is drawn
+//! - scene/: objects, materials, lights, camera, text, particles
+//! - geometry/: vertices, meshes, primitives, .obj models
+//! - render/: render settings and passes (shadows, PBR environment, SSAO, bloom...)
+//! - gl/: thin wrappers around OpenGL objects
+//! - assets/: finding and decoding files
+//! - sound.rs: audio
+//!
+//! The GLSL shaders live in the `shaders/` folder next to `src/`.
 
-use ogl33::*;
-
-mod app;
-mod buffer;
-mod camera;
-mod input;
-mod mesh;
-mod model;
-mod object;
-mod primitives;
-mod shader;
-mod texture;
-mod transform;
-mod sound;
-mod particles;
-mod text;
 mod assets;
-mod gpu;
+mod engine;
+mod geometry;
+mod gl;
 mod render;
-mod shadows;
-mod environment;
-mod profiler;
+mod scene;
+mod sound;
 
-pub use app::*;
-pub use buffer::*;
-pub use camera::*;
-pub use input::*;
-pub use mesh::*;
-pub use object::*;
-pub use primitives::*;
-pub use shader::*;
-pub use texture::*;
-pub use transform::*;
+pub use assets::{decode_hdr, find_asset};
+pub use engine::*;
+pub use geometry::*;
+pub use gl::*;
+pub use render::uniforms::MAX_LIGHTS;
+pub use render::{RenderSettings, Sky, ToneMapping};
+pub use scene::*;
 pub use sound::*;
-pub use particles::*;
-pub use text::*;
-pub use assets::*;
-pub use render::{RenderSettings, ToneMapping};
-pub use environment::{Sky, decode_hdr};
-
-pub fn clear_color(r: f32, g: f32, b: f32, a: f32) {
-    unsafe { glClearColor(r, g, b, a) }
-}
