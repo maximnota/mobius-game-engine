@@ -1,5 +1,9 @@
 use ogl33::*;
 
+//from EXT_texture_filter_anisotropic (ogl33 only has GL 3.3's names)
+const GL_TEXTURE_MAX_ANISOTROPY: GLenum = 0x84FE;
+const GL_MAX_TEXTURE_MAX_ANISOTROPY: GLenum = 0x84FF;
+
 pub struct Texture(pub GLuint);
 impl Texture {
     pub fn new() -> Option<Self> {
@@ -71,6 +75,13 @@ impl Texture {
             } else {
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR as GLint);
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR as GLint);
+                //anisotropic filtering: keeps textures sharp on surfaces seen at a shallow angle
+                //(like a floor), where plain mipmapping blurs them. Core in GL 4.6, an extension before.
+                let mut max_anisotropy = 0.0f32;
+                glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &mut max_anisotropy);
+                if max_anisotropy > 1.0 {
+                    glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, max_anisotropy.min(8.0));
+                }
             }
 
             glTexImage2D(

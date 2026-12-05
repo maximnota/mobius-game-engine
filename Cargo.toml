@@ -11,8 +11,10 @@ bytemuck = { version = "1", features = ["derive"] }
 #gives us bindings to OpenGL, it's similar to the gl crate but all functions and constants use their real names exactly as you'd see in C code.
 ogl33 = { version = "0.2.0", features = ["debug_error_checks"]}
 beryllium = "0.13"
-#to add the following for release to statically link beryllium
-# beryllium = { version = "0.2.0-alpha.1", default-features = false, features = ["link_static"] }
+#beryllium's SDL2 bindings; listed directly only to turn on static linking,
+#so SDL2 is compiled into the executable and no SDL2.dll is needed (needs CMake to build).
+#keep this version in step with the fermium that beryllium uses (see Cargo.lock).
+fermium = { version = "22605", features = ["static_bundled_build"] }
 png = "0.18"
 glam = "0.34.3"
 tobj = "4.0.5"

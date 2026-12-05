@@ -17,6 +17,11 @@ mod sound;
 mod particles;
 mod text;
 mod assets;
+mod gpu;
+mod render;
+mod shadows;
+mod environment;
+mod profiler;
 
 pub use app::*;
 pub use buffer::*;
@@ -32,6 +37,8 @@ pub use sound::*;
 pub use particles::*;
 pub use text::*;
 pub use assets::*;
+pub use render::{RenderSettings, ToneMapping};
+pub use environment::{Sky, decode_hdr};
 
 pub fn clear_color(r: f32, g: f32, b: f32, a: f32) {
     unsafe { glClearColor(r, g, b, a) }

@@ -153,6 +153,32 @@ impl ShaderProgram {
         }
     }
 
+    pub fn set_vec2_array(&self, name: &'static CStr, values: &[Vec2]) {
+        if let Some(uniform_location) = self.uniform_location(name) {
+            let flat: Vec<f32> = values.iter().flat_map(|value| value.to_array()).collect();
+            unsafe { glUniform2fv(uniform_location, values.len() as GLsizei, flat.as_ptr()); }
+        }
+    }
+
+    pub fn set_i32_array(&self, name: &'static CStr, values: &[i32]) {
+        if let Some(uniform_location) = self.uniform_location(name) {
+            unsafe { glUniform1iv(uniform_location, values.len() as GLsizei, values.as_ptr()); }
+        }
+    }
+
+    pub fn set_vec2(&self, name: &'static CStr, val: Vec2) {
+        if let Some(uniform_location) = self.uniform_location(name) {
+            unsafe { glUniform2f(uniform_location, val.x, val.y); }
+        }
+    }
+
+    pub fn set_mat4_array(&self, name: &'static CStr, values: &[Mat4]) {
+        if let Some(uniform_location) = self.uniform_location(name) {
+            let flat: Vec<f32> = values.iter().flat_map(|value| value.to_cols_array()).collect();
+            unsafe { glUniformMatrix4fv(uniform_location, values.len() as GLsizei, GL_FALSE, flat.as_ptr()); }
+        }
+    }
+
     pub fn set_f32_array(&self, name: &'static CStr, values: &[f32]) {
         if let Some(uniform_location) = self.uniform_location(name) {
             unsafe { glUniform1fv(uniform_location, values.len() as GLsizei, values.as_ptr()); }
