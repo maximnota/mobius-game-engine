@@ -1,5 +1,5 @@
 use glam::*;
-use wrath_game_engine::*;
+use mobius_game_engine::*;
 
 const PIXELS_PER_UNIT: f32 = 12.0;
 const FIELD_HALF_WIDTH: f32 = 5.0;

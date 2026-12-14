@@ -1,5 +1,5 @@
 use glam::*;
-use wrath_game_engine::*;
+use mobius_game_engine::*;
 
 const CRAWL: &str = "EPISODE I
 THE FIRST TRIANGLE
@@ -24,7 +24,7 @@ const CRAWL_TILT: f32 = 1.1;
 const STAR_COUNT: usize = 300;
 
 fn main() -> Result<(), String> {
-    let mut engine = Engine::new("WRATH - Crawl", 1024, 576, Vec4::ONE)?;
+    let mut engine = Engine::new("MOBIUS - Crawl", 1024, 576, Vec4::ONE)?;
     engine.show_fps = false;
     engine.set_background_color(0.0, 0.0, 0.0);
     engine.camera.position = Vec3::new(0.0, 0.0, 6.0);

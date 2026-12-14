@@ -1,4 +1,4 @@
-//! Wrath: a small OpenGL game engine, built while following LearnOpenGL.
+//! Mobius: a small OpenGL game engine, built while following LearnOpenGL.
 //!
 //! - engine/: the Engine, its game loop, input and how a frame is drawn
 //! - scene/: objects, materials, lights, camera, text, particles
@@ -11,6 +11,7 @@
 //! The GLSL shaders live in the `shaders/` folder next to `src/`.
 
 mod assets;
+pub mod color;
 mod engine;
 mod geometry;
 mod gl;
@@ -19,10 +20,15 @@ mod scene;
 mod sound;
 
 pub use assets::{decode_hdr, find_asset};
+pub use color::{hex, rgb, rgba};
 pub use engine::*;
 pub use geometry::*;
 pub use gl::*;
 pub use render::uniforms::MAX_LIGHTS;
-pub use render::{RenderSettings, Sky, ToneMapping};
+pub use render::overlay::Rect;
+pub use sound::{decode_sound_file, DecodedSound, PlaySettings, PlayingId, SoundId};
+pub use render::effects::{Effects, EffectVertex};
+pub use render::grid::{Grid, GridPlane};
+pub use render::{RenderSettings, Sky, SkyLight, ToneMapping};
 pub use scene::*;
 pub use sound::*;

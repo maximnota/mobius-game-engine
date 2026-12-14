@@ -2,13 +2,13 @@
 //crates with a diffuse map, a specular map (only the steel frame shines) and an emission map,
 //lit by a sun, four point lamps and a flashlight held by the camera.
 use glam::*;
-use wrath_game_engine::*;
+use mobius_game_engine::*;
 
 const SIZE: u32 = 128;
 const FRAME: u32 = 12;
 
 fn main() -> Result<(), String> {
-    let mut engine = Engine::new("WRATH - Multiple lights", 800, 600, Vec4::new(0.05, 0.05, 0.06, 1.0))?;
+    let mut engine = Engine::new("MOBIUS - Multiple lights", 800, 600, Vec4::new(0.05, 0.05, 0.06, 1.0))?;
     engine.set_background_color(0.02, 0.02, 0.03);
     engine.set_mouse_locked(true);
     engine.camera.position = Vec3::new(0.0, 1.0, 7.0);

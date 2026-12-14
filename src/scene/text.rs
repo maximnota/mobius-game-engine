@@ -22,12 +22,12 @@ pub enum TextAlign {
     Right,
 }
 
-struct Glyph {
-    uv_min: Vec2,
-    uv_max: Vec2,
-    min: Vec2,
-    max: Vec2,
-    advance: f32,
+pub(crate) struct Glyph {
+    pub(crate) uv_min: Vec2,
+    pub(crate) uv_max: Vec2,
+    pub(crate) min: Vec2,
+    pub(crate) max: Vec2,
+    pub(crate) advance: f32,
 }
 
 pub struct Font {
@@ -37,11 +37,16 @@ pub struct Font {
     size: f32,
     scale: f32,
     line_height: f32,
-    ascent: f32,
+    pub(crate) ascent: f32,
     descent: f32,
 }
 
 impl Font {
+    /// From one line's top to the next's, per point of size.
+    pub(crate) fn line_height(&self) -> f32 {
+        self.ascent - self.descent
+    }
+
     pub fn from_bytes(bytes: &[u8], size: f32) -> Result<Self, String> {
         let inner = fontdue::Font::from_bytes(bytes, fontdue::FontSettings { scale: size, ..Default::default() })
             .map_err(|e| format!("Couldn't read font: {e}"))?;
@@ -111,18 +116,26 @@ impl Font {
         self.inner.horizontal_kern(left, right, self.size).unwrap_or(0.0) * self.scale
     }
 
-    fn line_width(&self, line: &str) -> f32 {
-        let mut width = 0.0;
+    /// Calls `f` with each glyph of one line and how far along the line it starts
+    /// (in line heights), kerning included.
+    pub(crate) fn for_each_glyph(&self, line: &str, mut f: impl FnMut(f32, &Glyph)) {
+        let mut pen = 0.0;
         let mut previous = None;
         for c in line.chars() {
-            if let Some(glyph) = self.glyphs.get(&c) {
-                if let Some(p) = previous {
-                    width += self.kern(p, c);
-                }
-                width += glyph.advance;
-                previous = Some(c);
+            let Some(glyph) = self.glyphs.get(&c) else { continue };
+            if let Some(p) = previous {
+                pen += self.kern(p, c);
             }
+            previous = Some(c);
+            f(pen, glyph);
+            pen += glyph.advance;
         }
+    }
+
+    /// How wide one line is, in line heights.
+    pub(crate) fn line_width(&self, line: &str) -> f32 {
+        let mut width = 0.0;
+        self.for_each_glyph(line, |at, glyph| width = at + glyph.advance);
         width
     }
 
@@ -137,31 +150,24 @@ impl Font {
 
         for (index, line) in lines.iter().enumerate() {
             let baseline = top - self.ascent - index as f32 * self.line_height;
-            let mut pen = match align {
+            let start = match align {
                 TextAlign::Left => 0.0,
                 TextAlign::Center => -self.line_width(line) / 2.0,
                 TextAlign::Right => -self.line_width(line),
             };
-            let mut previous = None;
-            for c in line.chars() {
-                let Some(glyph) = self.glyphs.get(&c) else { continue };
-                if let Some(p) = previous {
-                    pen += self.kern(p, c);
+            self.for_each_glyph(line, |at, glyph| {
+                if glyph.max.x <= glyph.min.x {
+                    return; //a space
                 }
-                previous = Some(c);
-
-                if glyph.max.x > glyph.min.x {
-                    let min = Vec2::new(pen, baseline) + glyph.min;
-                    let max = Vec2::new(pen, baseline) + glyph.max;
-                    let base = vertices.len() as u32;
-                    vertices.push(Vertex::new([min.x, min.y, 0.0], normal, [glyph.uv_min.x, glyph.uv_min.y]));
-                    vertices.push(Vertex::new([max.x, min.y, 0.0], normal, [glyph.uv_max.x, glyph.uv_min.y]));
-                    vertices.push(Vertex::new([max.x, max.y, 0.0], normal, [glyph.uv_max.x, glyph.uv_max.y]));
-                    vertices.push(Vertex::new([min.x, max.y, 0.0], normal, [glyph.uv_min.x, glyph.uv_max.y]));
-                    indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
-                }
-                pen += glyph.advance;
-            }
+                let min = Vec2::new(start + at, baseline) + glyph.min;
+                let max = Vec2::new(start + at, baseline) + glyph.max;
+                let base = vertices.len() as u32;
+                vertices.push(Vertex::new([min.x, min.y, 0.0], normal, [glyph.uv_min.x, glyph.uv_min.y]));
+                vertices.push(Vertex::new([max.x, min.y, 0.0], normal, [glyph.uv_max.x, glyph.uv_min.y]));
+                vertices.push(Vertex::new([max.x, max.y, 0.0], normal, [glyph.uv_max.x, glyph.uv_max.y]));
+                vertices.push(Vertex::new([min.x, max.y, 0.0], normal, [glyph.uv_min.x, glyph.uv_max.y]));
+                indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+            });
         }
 
         Mesh::new(&vertices, &indices)

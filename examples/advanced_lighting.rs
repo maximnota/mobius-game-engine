@@ -4,7 +4,7 @@
 //  cargo run --example advanced_lighting
 //  cargo run --example advanced_lighting -- --capture shot.png   (saves one frame and quits)
 use glam::*;
-use wrath_game_engine::*;
+use mobius_game_engine::*;
 
 const BRICK_SIZE: u32 = 512;
 /// How many world units one copy of the brick texture covers. Same on every surface,
@@ -23,7 +23,7 @@ fn main() -> Result<(), String> {
     let capture_frame: u32 = args.iter().position(|a| a == "--frames").and_then(|i| args.get(i + 1))
         .and_then(|s| s.parse().ok()).unwrap_or(20);
 
-    let mut engine = Engine::new("WRATH - Advanced lighting", width, height, Vec4::new(0.03, 0.03, 0.04, 1.0))?;
+    let mut engine = Engine::new("MOBIUS - Advanced lighting", width, height, Vec4::new(0.03, 0.03, 0.04, 1.0))?;
     engine.set_background_color(0.02, 0.02, 0.03);
     engine.camera.position = Vec3::new(0.0, 2.2, 7.5);
     engine.camera.pitch = -12.0;

@@ -1,11 +1,11 @@
 //LearnOpenGL "Materials": every preset from the classic material table on its own sphere,
 //lit by one lamp that circles the grid.
 use glam::*;
-use wrath_game_engine::*;
+use mobius_game_engine::*;
 
 fn main() -> Result<(), String> {
     //the preset table expects a white ambient light; each preset's own ambient value keeps it dim
-    let mut engine = Engine::new("WRATH - Materials", 800, 600, Vec4::ONE)?;
+    let mut engine = Engine::new("MOBIUS - Materials", 800, 600, Vec4::ONE)?;
     engine.set_background_color(0.05, 0.05, 0.07);
     engine.set_mouse_locked(true);
     engine.camera.position = Vec3::new(0.0, 0.0, 9.0);

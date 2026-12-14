@@ -4,6 +4,26 @@ use ogl33::*;
 const GL_TEXTURE_MAX_ANISOTROPY: GLenum = 0x84FE;
 const GL_MAX_TEXTURE_MAX_ANISOTROPY: GLenum = 0x84FF;
 
+/// WebGL2 (OpenGL ES 3.0) is stricter than desktop GL 3.3 about texture formats; this swaps in
+/// ones it accepts. On the desktop it changes nothing.
+#[cfg(target_os = "emscripten")]
+fn web_format(internal: GLenum, format: GLenum, kind: GLenum, uploading: bool) -> (GLenum, GLenum, GLenum) {
+    match internal {
+        //24-bit depth must be uploaded as integers; 32-bit float depth takes GL_FLOAT
+        GL_DEPTH_COMPONENT24 if kind == GL_FLOAT => (GL_DEPTH_COMPONENT32F, format, kind),
+        //32-bit float textures can't be filtered without an extension
+        GL_RGB32F => (GL_RGB16F, format, kind),
+        //RGB float textures can't be drawn into, RGBA ones can (with EXT_color_buffer_float)
+        GL_RGB16F if !uploading => (GL_RGBA16F, GL_RGBA, kind),
+        _ => (internal, format, kind),
+    }
+}
+
+#[cfg(not(target_os = "emscripten"))]
+fn web_format(internal: GLenum, format: GLenum, kind: GLenum, _uploading: bool) -> (GLenum, GLenum, GLenum) {
+    (internal, format, kind)
+}
+
 /// Any kind of OpenGL texture: a 2D image, a cubemap, a stack of layers...
 /// `target` says which (GL_TEXTURE_2D, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_2D_ARRAY).
 pub struct Texture {
@@ -41,10 +61,16 @@ impl Texture {
         let size = reader.output_buffer_size().ok_or_else(|| format!("{path} is too large"))?;
         let mut pixels = vec![0; size];
         let info = reader.next_frame(&mut pixels).map_err(|e| format!("Couldn't decode {path}: {e}"))?;
-        if info.color_type != png::ColorType::Rgba {
-            return Err(format!("{path} must be a color PNG, not grayscale"));
-        }
-        Self::from_rgba(info.width, info.height, &pixels[..info.buffer_size()], pixel_art)
+        let pixels = &pixels[..info.buffer_size()];
+        let rgba: Vec<u8> = match info.color_type {
+            png::ColorType::Rgba => pixels.to_vec(),
+            //grey images: spread the grey over red, green and blue
+            png::ColorType::GrayscaleAlpha => pixels.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+            png::ColorType::Grayscale => pixels.iter().flat_map(|&g| [g, g, g, 255]).collect(),
+            png::ColorType::Rgb => pixels.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+            other => return Err(format!("{path}: can't read {other:?} PNGs")),
+        };
+        Self::from_rgba(info.width, info.height, &rgba, pixel_art)
     }
 
     /// An image from 8-bit RGBA pixels, top row first. Repeats when the UVs go past 0..1.
@@ -69,6 +95,7 @@ impl Texture {
     /// A 1x1 texture (each face/layer too) holding `pixel`, e.g. white to stand in for a missing map.
     pub fn single_pixel(target: GLenum, internal: GLenum, format: GLenum, kind: GLenum, pixel: &[u8]) -> Self {
         let texture = Self::new(target);
+        let (internal, format, kind) = web_format(internal, format, kind, true);
         let data = pixel.as_ptr().cast();
         unsafe {
             match target {
@@ -98,6 +125,7 @@ impl Texture {
     pub fn new_2d(internal: GLenum, width: i32, height: i32, format: GLenum, kind: GLenum, pixels: Option<&[u8]>) -> Self {
         let texture = Self::new(GL_TEXTURE_2D);
         let data = pixels.map_or(std::ptr::null(), |pixels| pixels.as_ptr().cast());
+        let (internal, format, kind) = web_format(internal, format, kind, pixels.is_some());
         unsafe {
             glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
             glTexImage2D(GL_TEXTURE_2D, 0, internal as GLint, width, height, 0, format, kind, data);
@@ -122,6 +150,7 @@ impl Texture {
     /// An empty cubemap with six square faces.
     pub fn new_cube(internal: GLenum, size: i32, format: GLenum, kind: GLenum) -> Self {
         let texture = Self::new(GL_TEXTURE_CUBE_MAP);
+        let (internal, format, kind) = web_format(internal, format, kind, false);
         unsafe {
             for face in 0..6 {
                 glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, internal as GLint, size, size, 0, format, kind, std::ptr::null());
@@ -136,6 +165,7 @@ impl Texture {
     /// An empty stack of 2D layers (used for all the directional/spot shadow maps at once).
     pub fn new_2d_array(internal: GLenum, size: i32, layers: i32, format: GLenum, kind: GLenum) -> Self {
         let texture = Self::new(GL_TEXTURE_2D_ARRAY);
+        let (internal, format, kind) = web_format(internal, format, kind, false);
         unsafe {
             glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, internal as GLint, size, size, layers, 0, format, kind, std::ptr::null());
         }

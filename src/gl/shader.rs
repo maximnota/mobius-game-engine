@@ -34,6 +34,13 @@ impl Shader {
             return Err("Couldn't allocate new shader".to_string());
         }
         let shader = Self(id);
+        //WebGL2 speaks GLSL ES 3.00, which is close to 330 core but needs precisions
+        #[cfg(target_os = "emscripten")]
+        let source = &source.replacen(
+            "#version 330 core",
+            "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2DArray;\nprecision highp sampler2DShadow;\nprecision highp sampler2DArrayShadow;\nprecision highp samplerCube;\nprecision highp samplerCubeShadow;",
+            1,
+        );
         let mut compiled = 0;
         unsafe {
             glShaderSource(id, 1, &source.as_ptr().cast(), &(source.len() as GLint));
@@ -55,7 +62,9 @@ impl Drop for Shader {
 }
 
 /// A linked vertex + fragment shader.
-pub struct ShaderProgram(pub GLuint);
+/// A linked program, with the uniform locations it's been asked for so far (asking the driver
+/// is slow, and every object sets a dozen uniforms every frame).
+pub struct ShaderProgram(pub GLuint, std::cell::RefCell<std::collections::HashMap<Vec<u8>, GLint>>);
 
 impl ShaderProgram {
     pub fn from_vert_frag(vert: &str, frag: &str) -> Result<Self, String> {
@@ -65,7 +74,7 @@ impl ShaderProgram {
         if id == 0 {
             return Err("Couldn't allocate a program".to_string());
         }
-        let program = Self(id);
+        let program = Self(id, Default::default());
         let mut linked = 0;
         unsafe {
             glAttachShader(id, vert.0);
@@ -87,7 +96,12 @@ impl ShaderProgram {
 
     /// Where a uniform lives, or None if the shader doesn't have it (or never uses it).
     pub fn uniform_location(&self, name: &CStr) -> Option<GLint> {
+        let key = name.to_bytes();
+        if let Some(&location) = self.1.borrow().get(key) {
+            return (location != -1).then_some(location);
+        }
         let location = unsafe { glGetUniformLocation(self.0, name.as_ptr().cast()) };
+        self.1.borrow_mut().insert(key.to_vec(), location);
         (location != -1).then_some(location)
     }
 

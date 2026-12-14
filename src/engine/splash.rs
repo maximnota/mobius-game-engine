@@ -159,6 +159,9 @@ impl Engine {
         }
 
         unsafe { glDisable(GL_BLEND) };
-        self.win.swap_window();
+        if let Some(win) = &self.win {
+            win.swap_window();
+        }
+        super::yield_to_browser();
     }
 }

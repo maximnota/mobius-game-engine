@@ -122,7 +122,145 @@ impl Key {
     pub const RIGHT_GUI: Key = Key(231);
 }
 
+/// A mouse button, for `mouse_held`, `mouse_pressed` and `mouse_released`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MouseButton {
+    Left = 0,
+    Middle = 1,
+    Right = 2,
+}
+
+/// A gamepad's buttons and sticks this frame, as SDL numbers them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gamepad {
+    pub id: i32,
+    /// A bit for each button (A, B, X, Y, back, guide, start, sticks, shoulders, up, down, left, right).
+    pub buttons: u32,
+    /// Left stick x and y, right stick x and y (-1 to 1, down is positive), left and right trigger.
+    pub axes: [f32; 6],
+}
+
+/// A finger on a touch screen, in window points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Finger {
+    pub id: i64,
+    pub at: glam::Vec2,
+}
+
+/// Two fingers being spread or pinched together, on a touch screen or a trackpad.
+#[derive(Default)]
+pub(super) struct Pinch {
+    /// Which fingers, how far apart they started and are, and where between them started.
+    since: Option<([i64; 2], f32, f32, glam::Vec2)>,
+    /// They've moved apart or together enough to mean it (and aren't just scrolling).
+    meant: bool,
+    /// How many times further apart they got this frame.
+    by: f32,
+}
+
+impl Pinch {
+    /// `fingers`: in heights of the screen or trackpad.
+    fn follow(&mut self, fingers: &[Finger]) {
+        self.by = 1.0;
+        let &[a, b] = fingers else {
+            (self.since, self.meant) = (None, false);
+            return;
+        };
+        let (apart, middle) = (a.at.distance(b.at).max(0.01), (a.at + b.at) / 2.0);
+        match &mut self.since {
+            Some((ids, start, before, from)) if *ids == [a.id, b.id] => {
+                self.meant |= (apart - *start).abs() > 0.05_f32.max(middle.distance(*from) * 1.5);
+                if self.meant {
+                    self.by = apart / *before;
+                }
+                *before = apart;
+            }
+            _ => (self.since, self.meant) = (Some(([a.id, b.id], apart, apart, middle)), false),
+        }
+    }
+}
+
 impl super::Engine {
+    /// How many times further apart two fingers on a trackpad or touch screen got this frame
+    /// (1: not pinching), so what's looked at should look that many times bigger.
+    pub fn pinch(&self) -> f32 {
+        if self.pinch.meant { self.pinch.by } else { 1.0 }
+    }
+
+    pub fn gamepads(&self) -> &[Gamepad] {
+        &self.gamepads
+    }
+
+    pub fn fingers(&self) -> &[Finger] {
+        &self.fingers
+    }
+
+    /// Whether there's a touch screen (a laptop's trackpad isn't one).
+    pub fn touch_screen(&self) -> bool {
+        self.sdl.is_some() && touch_screens().next().is_some()
+    }
+
+    /// Shakes a gamepad: its large and small motors, 0 to 1, for a while.
+    pub fn rumble(&self, id: i32, large: f32, small: f32, seconds: f32) {
+        use fermium::gamecontroller::*;
+        let strength = |x: f32| (x.clamp(0.0, 1.0) * 65535.0) as u16;
+        unsafe {
+            let pad = SDL_GameControllerFromInstanceID(fermium::joystick::SDL_JoystickID(id));
+            if !pad.is_null() {
+                SDL_GameControllerRumble(pad, strength(large), strength(small), (seconds * 1000.0) as u32);
+            }
+        }
+    }
+
+    pub fn show_cursor(&self, shown: bool) {
+        if self.sdl.is_some() {
+            unsafe { fermium::mouse::SDL_ShowCursor(shown as i32) };
+        }
+    }
+
+    fn read_gamepads(&mut self) {
+        use fermium::{gamecontroller::*, joystick::*};
+        self.gamepads.clear();
+        unsafe {
+            for i in 0..SDL_NumJoysticks().max(0) {
+                let id = SDL_JoystickGetDeviceInstanceID(i);
+                let mut pad = SDL_GameControllerFromInstanceID(id);
+                if pad.is_null() && SDL_IsGameController(i) == fermium::stdinc::SDL_TRUE {
+                    pad = SDL_GameControllerOpen(i);
+                }
+                if pad.is_null() {
+                    continue;
+                }
+                let mut state = Gamepad { id: id.0, ..Default::default() };
+                for b in 0..15 {
+                    state.buttons |= (SDL_GameControllerGetButton(pad, SDL_GameControllerButton(b)) as u32) << b;
+                }
+                for (a, axis) in state.axes.iter_mut().enumerate() {
+                    *axis = (SDL_GameControllerGetAxis(pad, SDL_GameControllerAxis(a as i32)) as f32 / 32767.0).max(-1.0);
+                }
+                self.gamepads.push(state);
+            }
+        }
+    }
+
+    fn read_fingers(&mut self) {
+        use fermium::touch::*;
+        self.fingers.clear();
+        let size = self.window_size();
+        let on = |pad, size: glam::Vec2| unsafe {
+            (0..SDL_GetNumTouchFingers(pad)).filter_map(move |i| SDL_GetTouchFinger(pad, i).as_ref()).map(move |f| Finger { id: f.id.0 as i64, at: glam::Vec2::new(f.x, f.y) * size })
+        };
+        self.fingers.extend(touch_screens().flat_map(|screen| on(screen, size)));
+        //(trackpads are about this much wider than high)
+        let pads: Vec<Finger> = touch_devices(false).flat_map(|pad| on(pad, glam::Vec2::new(1.6, 1.0))).collect();
+        let screen: Vec<Finger> = self.fingers.iter().map(|f| Finger { at: f.at / size.y.max(1.0), ..*f }).collect();
+        self.pinch.follow(if screen.is_empty() { &pads } else { &screen });
+        if self.pinch.meant {
+            self.mouse_wheel = glam::Vec2::ZERO;
+            self.had_input = true;
+        }
+    }
+
     pub fn key_held(&self, key: Key) -> bool {
         self.keys_held.contains(&key)
     }
@@ -141,13 +279,86 @@ impl super::Engine {
         self.mouse_clicked
     }
 
+    /// Where the cursor is, in window points from the top-left corner (what `ui_*` drawing uses).
+    pub fn mouse_position(&self) -> glam::Vec2 {
+        self.mouse_position
+    }
+
+    /// True while the button is down.
+    pub fn mouse_held(&self, button: MouseButton) -> bool {
+        self.mouse_held[button as usize]
+    }
+
+    /// True only on the frame the button went down.
+    pub fn mouse_pressed(&self, button: MouseButton) -> bool {
+        self.mouse_pressed[button as usize]
+    }
+
+    /// True only on the frame the button came back up.
+    pub fn mouse_released(&self, button: MouseButton) -> bool {
+        self.mouse_released[button as usize]
+    }
+
+    /// True on the frame the left button went down for the second time in a quick double click.
+    pub fn mouse_double_clicked(&self) -> bool {
+        self.mouse_double_clicked
+    }
+
+    /// How far the scroll wheel (or trackpad) moved this frame; positive y scrolls up / away.
+    pub fn mouse_wheel(&self) -> glam::Vec2 {
+        self.mouse_wheel
+    }
+
+    /// The characters typed this frame, with shift, keyboard layout and so on already applied.
+    /// For text boxes; use key_pressed for keys like Backspace and Return.
+    pub fn typed_text(&self) -> &str {
+        &self.typed_text
+    }
+
+    /// The text on the system clipboard (empty if there's none).
+    pub fn clipboard_text(&self) -> String {
+        unsafe {
+            let text = fermium::clipboard::SDL_GetClipboardText();
+            if text.is_null() {
+                return String::new();
+            }
+            let copy = std::ffi::CStr::from_ptr(text).to_string_lossy().into_owned();
+            fermium::stdinc::SDL_free(text.cast());
+            copy
+        }
+    }
+
+    /// Puts text on the system clipboard.
+    pub fn set_clipboard_text(&self, text: &str) {
+        if let Ok(text) = std::ffi::CString::new(text.replace('\0', "")) {
+            unsafe { fermium::clipboard::SDL_SetClipboardText(text.as_ptr()) };
+        }
+    }
+
+    /// Whether a key, mouse button, the wheel or typing did anything this frame (moving the
+    /// mouse alone doesn't count).
+    pub fn had_input(&self) -> bool {
+        self.had_input
+    }
+
     pub fn mouse_locked(&self) -> bool {
         self.mouse_locked
     }
 
     /// Hides the cursor and keeps it in the window, so mouse_delta keeps working past the edges.
+    /// The cursor stays where it was: `mouse_position` doesn't change while locked, and the
+    /// cursor comes back at that spot when unlocked.
     pub fn set_mouse_locked(&mut self, locked: bool) {
-        self.mouse_locked = self.sdl.set_relative_mouse_mode(locked).is_ok() && locked;
+        if locked == self.mouse_locked {
+            return;
+        }
+        let was_locked = self.mouse_locked;
+        self.mouse_locked = self.sdl.as_ref().is_some_and(|sdl| sdl.set_relative_mouse_mode(locked).is_ok()) && locked;
+        if was_locked && !self.mouse_locked {
+            //SDL leaves the cursor wherever the hidden motion took it; put it back
+            let p = self.mouse_position;
+            unsafe { fermium::mouse::SDL_WarpMouseInWindow(std::ptr::null_mut(), p.x as i32, p.y as i32) };
+        }
     }
 
     /// LearnOpenGL's fly camera: click to grab the mouse (Escape lets go), look around with it,
@@ -186,11 +397,22 @@ impl super::Engine {
         self.keys_pressed.clear();
         self.mouse_delta = glam::Vec2::ZERO;
         self.mouse_clicked = false;
+        self.mouse_pressed = [false; 3];
+        self.mouse_released = [false; 3];
+        self.mouse_double_clicked = false;
+        self.mouse_wheel = glam::Vec2::ZERO;
+        self.typed_text.clear();
+        self.had_input = false;
 
-        while let Some((event, _)) = self.sdl.poll_events() {
+        while let Some((event, _)) = self.sdl.as_ref().and_then(|sdl| sdl.poll_events()) {
+            self.had_input |= matches!(event, Event::Key { .. } | Event::MouseButton { .. } | Event::MouseWheel { .. } | Event::TextInput { .. });
             match event {
                 Event::Quit => self.running = false,
                 Event::WindowSizeChanged { .. } => self.update_viewport(),
+                Event::WindowGainedKeyboardFocus { .. } => self.focused = true,
+                Event::WindowLostKeyboardFocus { .. } => self.focused = false,
+                Event::WindowMinimized { .. } | Event::WindowHidden { .. } => self.minimized = true,
+                Event::WindowRestored { .. } | Event::WindowShown { .. } | Event::WindowMaximized { .. } => self.minimized = false,
                 Event::Key { pressed, repeat, scancode, .. } => {
                     let key = Key(scancode.0);
                     if pressed {
@@ -202,12 +424,77 @@ impl super::Engine {
                         self.keys_held.remove(&key);
                     }
                 }
-                Event::MouseButton { pressed: true, .. } => self.mouse_clicked = true,
-                Event::MouseMotion { x_delta, y_delta, .. } => {
-                    self.mouse_delta += glam::Vec2::new(x_delta as f32, y_delta as f32);
+                Event::MouseButton { pressed, button, clicks, x, y, .. } => {
+                    if !self.mouse_locked {
+                        self.mouse_position = glam::Vec2::new(x as f32, y as f32);
+                    }
+                    //SDL numbers them 1 left, 2 middle, 3 right
+                    if let Some(index) = (button as usize).checked_sub(1).filter(|&i| i < 3) {
+                        self.mouse_held[index] = pressed;
+                        if pressed {
+                            self.mouse_pressed[index] = true;
+                            self.mouse_double_clicked |= index == 0 && clicks >= 2;
+                        } else {
+                            self.mouse_released[index] = true;
+                        }
+                    }
+                    self.mouse_clicked |= pressed;
                 }
+                Event::MouseMotion { x_delta, y_delta, x_win, y_win, .. } => {
+                    self.mouse_delta += glam::Vec2::new(x_delta as f32, y_delta as f32);
+                    if !self.mouse_locked {
+                        self.mouse_position = glam::Vec2::new(x_win as f32, y_win as f32);
+                    }
+                }
+                //reversed from what the system reports: it read the wrong way round in use
+                Event::MouseWheel { x, y, .. } => self.mouse_wheel -= glam::Vec2::new(x as f32, y as f32),
+                Event::TextInput { text, .. } => self.typed_text.push_str(&text),
                 _ => (),
             }
         }
+        if self.sdl.is_some() {
+            self.read_gamepads();
+            self.read_fingers();
+        }
+    }
+}
+
+fn touch_screens() -> impl Iterator<Item = fermium::touch::SDL_TouchID> {
+    touch_devices(true)
+}
+
+/// Touch screens, or (not `screens`) trackpads.
+fn touch_devices(screens: bool) -> impl Iterator<Item = fermium::touch::SDL_TouchID> {
+    use fermium::touch::{SDL_GetTouchDevice, SDL_GetTouchDeviceType, SDL_TOUCH_DEVICE_DIRECT};
+    //(fermium has it giving nothing back)
+    unsafe extern "C" {
+        fn SDL_GetNumTouchDevices() -> i32;
+    }
+    unsafe { (0..SDL_GetNumTouchDevices()).map(|i| SDL_GetTouchDevice(i)).filter(move |&t| (SDL_GetTouchDeviceType(t) == SDL_TOUCH_DEVICE_DIRECT) == screens) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pinching_isnt_scrolling() {
+        let mut pinch = Pinch::default();
+        //two fingers going from one pair of places to another
+        let mut go = |from: [f32; 4], to: [f32; 4]| {
+            pinch.follow(&[]);
+            let mut bigger = 1.0;
+            for i in 0..=30 {
+                let at = |k: usize| from[k] + (to[k] - from[k]) * i as f32 / 30.0;
+                pinch.follow(&[Finger { id: 1, at: glam::Vec2::new(at(0), at(1)) }, Finger { id: 2, at: glam::Vec2::new(at(2), at(3)) }]);
+                bigger *= pinch.by;
+            }
+            bigger
+        };
+        let apart = go([0.7, 0.5, 0.9, 0.5], [0.4, 0.5, 1.2, 0.5]);
+        assert!((2.9..=4.0).contains(&apart), "spread to 4 times as far: {apart}");
+        let together = go([0.4, 0.5, 1.2, 0.5], [0.7, 0.5, 0.9, 0.5]);
+        assert!((0.25..0.3).contains(&together), "and back: {together}");
+        assert_eq!(go([0.6, 0.2, 0.9, 0.25], [0.6, 0.8, 0.95, 0.85]), 1.0, "scrolling, a little unevenly");
     }
 }

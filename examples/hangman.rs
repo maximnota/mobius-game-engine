@@ -1,7 +1,7 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use glam::*;
-use wrath_game_engine::*;
+use mobius_game_engine::*;
 
 const WORDS: [&str; 20] = [
     "VENOM", "GOBLIN", "PARKER", "QUEENS", "MYSTERIO", "ELECTRO", "VULTURE", "SANDMAN", "RHINO", "LIZARD",
@@ -406,7 +406,7 @@ enum State {
 }
 
 fn main() -> Result<(), String> {
-    let mut engine = Engine::new("WRATH - Save Spider-Man", 1280, 720, AMBIENT)?;
+    let mut engine = Engine::new("MOBIUS - Save Spider-Man", 1280, 720, AMBIENT)?;
     // engine.show_fps = false;
     engine.fog_color = FOG;
     engine.fog_density = FOG_DENSITY;
@@ -417,11 +417,11 @@ fn main() -> Result<(), String> {
     let font = engine.load_font("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 96.0)?;
 
     let music = sound!(engine, "spiderman/theme.mp3")?;
-    let correct = sound!(engine, "spiderman/correct.wav")?;
-    let wrong = sound!(engine, "spiderman/wrong.wav")?;
-    let repeat = sound!(engine, "spiderman/repeat.wav")?;
-    let win = sound!(engine, "spiderman/win.wav")?;
-    let lose = sound!(engine, "spiderman/lose.wav")?;
+    let correct = sound!(engine, "spiderman/correct.ogg")?;
+    let wrong = sound!(engine, "spiderman/wrong.ogg")?;
+    let repeat = sound!(engine, "spiderman/repeat.ogg")?;
+    let win = sound!(engine, "spiderman/win.ogg")?;
+    let lose = sound!(engine, "spiderman/lose.ogg")?;
 
     let lantern_position = Vec3::new(-1.15, 4.55, -0.27);
     let lantern = place(&mut engine, Primitive::Sphere, white, lantern_position, Vec3::splat(0.14), Quat::IDENTITY)?;

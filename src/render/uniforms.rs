@@ -4,10 +4,11 @@ use glam::*;
 use crate::gl::ShaderProgram;
 use crate::scene::{LightKind, Object};
 use super::settings::RenderSettings;
+use super::sky_light::SkyLightMap;
 use super::shadows::ShadowFrame;
 
 /// How many lights the lit shaders take (MAX_LIGHTS in lit/lighting.glsl).
-pub const MAX_LIGHTS: usize = 16;
+pub const MAX_LIGHTS: usize = 32;
 
 /// Every light's numbers, laid out as the arrays the lit shaders read.
 #[derive(Default)]
@@ -18,6 +19,8 @@ pub(crate) struct LightData {
     cutoffs: Vec<Vec2>,
     colors: Vec<Vec3>,
     ranges: Vec<f32>,
+    across: Vec<Vec3>,
+    along: Vec<Vec3>,
 }
 
 impl LightData {
@@ -40,6 +43,9 @@ impl LightData {
             data.directions.push(direction);
             data.cutoffs.push(cutoff);
             data.colors.push(light.color.truncate());
+            let (across, along) = light.light_panel.unwrap_or_default();
+            data.across.push(across);
+            data.along.push(along);
             data.ranges.push(light.light_range.min(1.0e9));
         }
         data
@@ -59,7 +65,9 @@ pub(crate) struct FrameUniforms<'a> {
     pub fog_color: Vec3,
     pub fog_density: f32,
     pub screen_size: Vec2,
-    pub has_environment: bool,
+    /// The environment's diffuse light, if there's one (see `environment::harmonics`).
+    pub irradiance: Option<&'a [Vec3; 9]>,
+    pub sky_light: Option<&'a SkyLightMap>,
     pub prefilter_max_lod: f32,
     pub settings: &'a RenderSettings,
     pub lights: &'a LightData,
@@ -74,8 +82,10 @@ impl FrameUniforms<'_> {
         shader.set(c"projection", self.projection);
         shader.set(c"inverse_view_projection", (self.projection * self.view).inverse());
         shader.set(c"view_pos", self.camera_position);
-        shader.set(c"fog_color", self.fog_color);
         shader.set(c"fog_density", self.fog_density);
+        shader.set(c"fog_start", settings.fog_start);
+        shader.set(c"fog_height_falloff", settings.fog_height_falloff);
+        self.upload_atmosphere(shader);
         shader.set(c"ambient_color", self.ambient_color);
         shader.set(c"gamma_correction", settings.gamma_correction);
         shader.set(c"blinn_phong", settings.blinn_phong);
@@ -88,17 +98,45 @@ impl FrameUniforms<'_> {
         shader.set(c"light_cutoffs", &lights.cutoffs);
         shader.set(c"light_colors", &lights.colors);
         shader.set(c"light_ranges", &lights.ranges);
+        shader.set(c"light_across", &lights.across);
+        shader.set(c"light_along", &lights.along);
 
         let shadows = self.shadows;
         shader.set(c"light_shadows", &shadows.light_shadows);
         shader.set(c"shadow_matrices", &shadows.matrices);
         shader.set(c"shadow_offsets", &shadows.offsets);
         shader.set(c"point_shadow_far", &shadows.point_far);
+        shader.set(c"shadow_cascades", shadows.cascades);
+        shader.set(c"shadow_cascade_ends", shadows.cascade_ends);
+        shader.set(c"shadow_softness", shadows.softness);
 
-        shader.set(c"has_environment", self.has_environment);
         shader.set(c"prefilter_max_lod", self.prefilter_max_lod);
         shader.set(c"environment_intensity", settings.environment_intensity);
+        let sky_light = self.sky_light.zip(settings.indoor_ambient);
+        shader.set(c"has_sky_light", sky_light.is_some());
+        if let Some((map, indoor)) = sky_light {
+            shader.set(c"sky_light_origin", map.origin);
+            shader.set(c"sky_light_scale", map.scale);
+            shader.set(c"sky_light_cell", map.cell);
+            shader.set(c"indoor_ambient", indoor);
+        }
         shader.set(c"has_ssao", settings.ssao);
         shader.set(c"screen_size", self.screen_size);
+    }
+
+    /// What lit/atmosphere.glsl reads; `shader` is in use already.
+    pub fn upload_atmosphere(&self, shader: &ShaderProgram) {
+        let settings = self.settings;
+        shader.set(c"fog_color", self.fog_color);
+        shader.set(c"fog_sun_scatter", settings.fog_sun_scatter);
+        shader.set(c"haze", if self.fog_density > 0.0 { settings.haze } else { 0.0 });
+        shader.set(c"haze_glow", settings.haze_glow);
+        shader.set(c"to_sun", settings.sun_rays_direction.normalize_or(Vec3::Y));
+        shader.set(c"hdr", settings.hdr);
+        shader.set(c"tone_mapping", settings.tone_mapping as i32);
+        shader.set(c"has_environment", self.irradiance.is_some());
+        if let Some(irradiance) = self.irradiance {
+            shader.set(c"irradiance", &irradiance[..]);
+        }
     }
 }

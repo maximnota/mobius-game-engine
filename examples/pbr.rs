@@ -5,7 +5,7 @@
 //  cargo run --example pbr -- path/to/environment.hdr   (any equirectangular .hdr, e.g. from polyhaven.com)
 //  cargo run --example pbr -- --capture shot.png        (saves one frame and quits)
 use glam::*;
-use wrath_game_engine::*;
+use mobius_game_engine::*;
 
 const ROWS: usize = 5;
 const COLUMNS: usize = 7;
@@ -17,7 +17,7 @@ fn main() -> Result<(), String> {
     let hdr_path = args.iter().find(|a| a.ends_with(".hdr")).cloned();
 
     //PBR wants linear lighting, a tone mapper and gamma correction
-    let mut engine = Engine::new("WRATH - PBR", 1000, 700, Vec4::ZERO)?;
+    let mut engine = Engine::new("MOBIUS - PBR", 1000, 700, Vec4::ZERO)?;
     engine.render.hdr = true;
     engine.render.gamma_correction = true;
     engine.render.bloom = true;

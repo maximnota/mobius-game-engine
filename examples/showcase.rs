@@ -1,13 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use wrath_game_engine::*;
+use mobius_game_engine::*;
 
 use glam::*;
 
 fn main() -> Result<(), String> {
-    println!("Starting the WRATH engine");
+    println!("Starting the MOBIUS engine");
 
-    let mut engine = Engine::new("WRATH", 800, 600, Vec4::ONE)?;
+    let mut engine = Engine::new("MOBIUS", 800, 600, Vec4::ONE)?;
     engine.set_mouse_locked(true);
 
     let brick = engine.load_texture("./textures/brick.png")?;

@@ -32,7 +32,8 @@ impl Framebuffer {
         let buffers: Vec<GLenum> = (0..count).map(|i| GL_COLOR_ATTACHMENT0 + i).collect();
         unsafe {
             if count == 0 {
-                glDrawBuffer(GL_NONE);
+                //WebGL2 only has the plural glDrawBuffers
+                glDrawBuffers(1, &GL_NONE);
                 glReadBuffer(GL_NONE);
             } else {
                 glDrawBuffers(count as GLsizei, buffers.as_ptr());

@@ -1,6 +1,6 @@
 use super::mesh::Vertex;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Primitive {
     Cube,
     Plane,

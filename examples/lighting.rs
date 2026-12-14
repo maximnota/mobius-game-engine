@@ -1,10 +1,10 @@
 use glam::*;
-use wrath_game_engine::*;
+use mobius_game_engine::*;
 
 const CORAL: Vec4 = Vec4::new(1.0, 0.5, 0.31, 1.0);
 
 fn main() -> Result<(), String> {
-    let mut engine = Engine::new("WRATH - Lighting", 800, 600, Vec4::new(0.1, 0.1, 0.1, 1.0))?;
+    let mut engine = Engine::new("MOBIUS - Lighting", 800, 600, Vec4::new(0.1, 0.1, 0.1, 1.0))?;
     engine.set_background_color(0.1, 0.1, 0.1);
     engine.set_mouse_locked(true);
     engine.camera.position = Vec3::new(0.5, 0.5, 5.0);

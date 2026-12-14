@@ -32,6 +32,8 @@ pub(crate) const GBUFFER: [ColorFormat; 5] = [
 pub(crate) const OCCLUSION: ColorFormat = color(GL_R8, GL_RED, GL_UNSIGNED_BYTE, GL_NEAREST);
 pub(crate) const OCCLUSION_BLURRED: ColorFormat = color(GL_R8, GL_RED, GL_UNSIGNED_BYTE, GL_LINEAR);
 pub(crate) const BLOOM: ColorFormat = SCENE;
+/// Decals before lighting: premultiplied linear colour and coverage.
+pub(crate) const DECALS: ColorFormat = color(GL_RGBA16F, GL_RGBA, GL_FLOAT, GL_NEAREST);
 
 /// Where a target's depth comes from.
 pub(crate) enum Depth<'a> {

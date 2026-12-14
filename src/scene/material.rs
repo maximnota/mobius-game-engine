@@ -51,6 +51,46 @@ pub struct Material {
     pub metallic_map: Option<TextureId>,
     pub roughness_map: Option<TextureId>,
     pub ao_map: Option<TextureId>,
+    /// World units per repeat of the textures, laid onto each face along the surface (box
+    /// mapping), so they tile instead of stretching with the object's scale. 0 uses the mesh's uvs.
+    pub uv_tile: f32,
+    /// Terrain: blends up to four ground layers, each vertex saying how much of each (see `Terrain`).
+    pub terrain: Option<Terrain>,
+    /// Which surface shows where two lie in exactly the same place: the higher one, instead of
+    /// the two flickering through each other. Keep it small (0 to 6); it moves nothing.
+    pub depth_order: u8,
+    /// Thin leaves seen from both sides: both are lit the same way, by the mesh's normals.
+    pub foliage: bool,
+    /// Partly see-through and closed (a glass box): its far side isn't drawn behind its near one.
+    pub one_sided: bool,
+}
+
+/// A terrain mesh's ground layers (Unity's terrain layers, Unreal's landscape layers).
+///
+/// The object's texture and normal map are atlases: a square grid of `grid` x `grid` cells, one
+/// ground (sand, rock, grass...) in each, counted from the bottom left of the image across then
+/// up. Each cell has a border of 1/10 of its width on every side, copied from the opposite edge
+/// so the ground repeats without seams. The normal atlas's alpha is each ground's height (white
+/// = high), used to blend them the way real ground mixes: stones poke through sand first. Many
+/// terrain meshes can share one pair of atlases, each using up to four of its cells.
+///
+/// Each vertex's weights for layers 0-2 come from the model file's vertex colours (an OBJ
+/// `v x y z r g b`, in an object whose name starts with "terrain"); layer 3 gets what's left.
+/// The layers are laid onto the surface from three sides (triplanar), so cliffs don't stretch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Terrain {
+    /// The atlas cell each of the four layers uses.
+    pub cells: [u32; 4],
+    /// Cells across the atlas (and up it).
+    pub grid: u32,
+    /// World units per repeat of each layer's texture.
+    pub tiles: glam::Vec4,
+    /// The cell each layer uses, and its units per repeat, on slopes steep enough to be laid on
+    /// from the sides (a cliff's face under grass); the same as above for layers with only one look.
+    pub side_cells: [u32; 4],
+    pub side_tiles: glam::Vec4,
+    /// PBR roughness of each layer.
+    pub roughness: glam::Vec4,
 }
 
 impl Material {
@@ -78,7 +118,12 @@ impl Default for Material {
             ao: 1.0,
             metallic_map: None,
             roughness_map: None,
+            uv_tile: 0.0,
             ao_map: None,
+            terrain: None,
+            depth_order: 0,
+            foliage: false,
+            one_sided: false,
         }
     }
 }

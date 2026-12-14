@@ -17,7 +17,12 @@ pub(crate) const MESH_VERT: &str = shader!("mesh_vert.glsl");
 pub(crate) const LIT_COMMON: &str = shader!("lit/common.glsl");
 pub(crate) const LIT_SURFACE: &str = shader!("lit/surface.glsl");
 pub(crate) const LIT_LIGHTING: &str = shader!("lit/lighting.glsl");
+pub(crate) const LIT_ATMOSPHERE: &str = shader!("lit/atmosphere.glsl");
 pub(crate) const LIT_FORWARD: &str = shader!("lit/forward.glsl");
+pub(crate) const LIT_EFFECT_VERT: &str = shader!("lit/effect_vert.glsl");
+pub(crate) const EFFECT_FRAG: &str = shader!("lit/effect_frag.glsl");
+pub(crate) const LIT_DECAL: &str = shader!("lit/decal.glsl");
+pub(crate) const TAA_FRAG: &str = shader!("post/taa.glsl");
 pub(crate) const LIT_GBUFFER: &str = shader!("lit/gbuffer.glsl");
 pub(crate) const LIT_DEFERRED: &str = shader!("lit/deferred.glsl");
 pub(crate) const LIT_PREPASS: &str = shader!("lit/prepass.glsl");
@@ -38,15 +43,21 @@ pub(crate) const SHADOW_FRAG: &str = shader!("shadow/depth_frag.glsl");
 pub(crate) const CUBE_VERT: &str = shader!("environment/cube_vert.glsl");
 pub(crate) const EQUIRECT_FRAG: &str = shader!("environment/equirect.glsl");
 pub(crate) const SKY_FRAG: &str = shader!("environment/sky.glsl");
+
+//ui/: the 2D overlay
+pub(crate) const OVERLAY_VERT: &str = shader!("ui/overlay_vert.glsl");
+pub(crate) const OVERLAY_FRAG: &str = shader!("ui/overlay_frag.glsl");
+pub(crate) const GRID_FRAG: &str = shader!("ui/grid_frag.glsl");
 pub(crate) const IRRADIANCE_FRAG: &str = shader!("environment/irradiance.glsl");
 pub(crate) const IBL_COMMON: &str = shader!("environment/ibl_common.glsl");
 pub(crate) const PREFILTER_FRAG: &str = shader!("environment/prefilter.glsl");
-pub(crate) const BRDF_FRAG: &str = shader!("environment/brdf.glsl");
 pub(crate) const SKYBOX_VERT: &str = shader!("environment/skybox_vert.glsl");
 pub(crate) const SKYBOX_FRAG: &str = shader!("environment/skybox_frag.glsl");
 
 //ui/
 pub(crate) const TEXT_FRAG: &str = shader!("ui/text_frag.glsl");
+pub(crate) const PLAIN_FRAG: &str = shader!("ui/plain_frag.glsl");
+pub(crate) const OUTLINE_FRAG: &str = shader!("ui/outline_frag.glsl");
 pub(crate) const SPLASH_FRAG: &str = shader!("ui/splash_frag.glsl");
 
 /// GLSL has no #include, so the lit shaders are glued together from parts.
@@ -61,7 +72,7 @@ pub(crate) fn glue(parts: &[&str]) -> String {
 
 /// The default lit shader, drawn forward.
 pub(crate) fn forward_frag_source() -> String {
-    glue(&[LIT_COMMON, LIT_SURFACE, LIT_LIGHTING, LIT_FORWARD])
+    glue(&[LIT_COMMON, LIT_SURFACE, LIT_ATMOSPHERE, LIT_LIGHTING, LIT_FORWARD])
 }
 
 /// Compiles a program and puts `name` in front of any error.
@@ -94,9 +105,9 @@ pub(crate) const LIGHTING_UNITS: [(&CStr, i32); 16] = [
     (c"point_shadow_0", 9),
     (c"point_shadow_1", 10),
     (c"point_shadow_2", 11),
-    (c"irradiance_map", 12),
+    (c"sky_light_map", 12),
     (c"prefilter_map", 13),
-    (c"brdf_lut", 14),
+    (c"decal_buffer", 14),
     (c"ssao_map", 15),
 ];
 /// The first unit of the scene-wide textures (shadows, environment, SSAO); below it are the material's.

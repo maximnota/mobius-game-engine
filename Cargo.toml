@@ -1,9 +1,13 @@
 [package]
-name = "wrath-game-engine"
+name = "mobius-game-engine"
 version = "0.1.0"
 edition = "2024"
 
 
+[features]
+default = ["sound"]
+#without it, sounds load and "play" silently
+sound = ["dep:kira"]
 
 [dependencies]
 #bytemuck is a handy crate for casting around plain data types
@@ -11,16 +15,32 @@ bytemuck = { version = "1", features = ["derive"] }
 #gives us bindings to OpenGL, it's similar to the gl crate but all functions and constants use their real names exactly as you'd see in C code.
 ogl33 = { version = "0.2.0", features = ["debug_error_checks"]}
 beryllium = "0.13"
-#beryllium's SDL2 bindings; listed directly only to turn on static linking,
-#so SDL2 is compiled into the executable and no SDL2.dll is needed (needs CMake to build).
-#keep this version in step with the fermium that beryllium uses (see Cargo.lock).
-fermium = { version = "22605", features = ["static_bundled_build"] }
 png = "0.18"
 glam = "0.34.3"
 tobj = "4.0.5"
-kira = "0.12.6"
 fastrand = "2.5.0"
 fontdue = "0.9.5"
+
+#fermium is beryllium's SDL2 bindings, listed directly only to choose how SDL2 is linked; keep its
+#version in step with the one beryllium uses (see Cargo.lock). On the desktop SDL2 is compiled
+#into the program (needs CMake), so no SDL2.dll is needed; in a browser Emscripten has its own
+#SDL2 port, linked with -sUSE_SDL=2
+[target.'cfg(not(target_os = "emscripten"))'.dependencies]
+fermium = { version = "22605", features = ["static_bundled_build"] }
+#only the audio formats the engine actually plays (default features also pull in flac + linux dbus);
+#not in a browser, where cpal needs wasm-bindgen, which Emscripten builds can't use
+kira = { version = "0.12.6", optional = true, default-features = false, features = ["cpal", "cpal-realtime", "mp3", "ogg", "vorbis", "wav", "pcm"] }
+
+[target.'cfg(target_os = "emscripten")'.dependencies]
+fermium = { version = "22605" }
+
+[profile.release]
+#smaller, faster release builds: whole-program optimisation and no debug symbols in the binary
+lto = "fat"
+codegen-units = 1
+strip = true
+#a panic ends the game straight away instead of unwinding; drops the unwind tables
+panic = "abort"
 
 [dev-dependencies]
 #PNG parser

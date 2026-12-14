@@ -4,12 +4,12 @@ in vec2 tex_coord;
 in vec3 frag_normal;
 
 uniform sampler2D the_texture;
-uniform vec4 color;
+in vec4 frag_color;
 
 out vec4 g_normal;
 
 void main() {
-    if (color.a * texture(the_texture, tex_coord).a < 0.5) {
+    if (frag_color.a * texture(the_texture, tex_coord).a < 0.5) {
         discard;
     }
     vec3 normal = normalize(frag_normal);

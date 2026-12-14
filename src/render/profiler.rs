@@ -23,6 +23,8 @@ pub(crate) struct GpuProfiler {
     last_frame: Instant,
     frame_ms: f64,
     frame_count: u32,
+    cpu_mark: Instant,
+    cpu: Vec<(&'static str, f64)>,
 }
 
 impl GpuProfiler {
@@ -36,6 +38,8 @@ impl GpuProfiler {
             last_frame: Instant::now(),
             frame_ms: 0.0,
             frame_count: 0,
+            cpu_mark: Instant::now(),
+            cpu: Vec::new(),
         }
     }
 
@@ -67,6 +71,15 @@ impl GpuProfiler {
         frame.used = 0;
         frame.names.clear();
         self.begin_query();
+        self.cpu_mark = Instant::now();
+    }
+
+    /// CPU time spent on something outside the passes (the game's update, the swap).
+    pub fn cpu(&mut self, name: &'static str, ms: f64) {
+        match self.cpu.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, total)) => *total += ms,
+            None => self.cpu.push((name, ms)),
+        }
     }
 
     fn begin_query(&mut self) {
@@ -85,6 +98,9 @@ impl GpuProfiler {
         unsafe { glEndQuery(GL_TIME_ELAPSED); }
         self.frames[self.current].names.push(name);
         self.begin_query();
+        let ms = self.cpu_mark.elapsed().as_secs_f64() * 1000.0;
+        self.cpu(name, ms);
+        self.cpu_mark = Instant::now();
     }
 
     /// Closes the frame's last query (call after the last mark).
@@ -107,6 +123,11 @@ impl GpuProfiler {
             .collect();
         let frame = self.frame_ms / self.frame_count.max(1) as f64;
         println!("frame {frame:.2} ms ({:.0} fps) | GPU {total:.2} ms | {}", 1000.0 / frame, parts.join(" | "));
+        let frames = self.frame_count.max(1) as f64;
+        let cpu: Vec<String> = self.cpu.iter().filter(|(_, ms)| ms / frames >= 0.05).map(|(name, ms)| format!("{name} {:.2}", ms / frames)).collect();
+        //(measuring the GPU makes the CPU wait for it at times, so frames are slower while it's on)
+        println!("  CPU {:.2} ms | {}", self.cpu.iter().map(|(_, ms)| ms).sum::<f64>() / frames, cpu.join(" | "));
+        self.cpu.clear();
         self.totals.clear();
         self.samples = 0;
         self.frame_ms = 0.0;
